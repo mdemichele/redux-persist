@@ -20,6 +20,7 @@ and v7 writes the same format. See the [migration guide](docs/MigrationGuide-v7.
 - Root type exports (`PersistConfig`, `Persistor`, ...) restored; typed `persistReducer`, `persistCombineReducers` and `createTransform`
 - `persistor.flush()` guidance for saving before a tab closes or an app is backgrounded
 - `DEFAULT_TIMEOUT` is exported (#1060)
+- A built-in IndexedDB storage engine, `redux-persist/storage/indexeddb`, for state too large or written too often for localStorage
 - A development warning when state is reset above `persistReducer` (which stops saving), and docs for resetting state on logout (#659)
 - A development warning when `replaceReducer` swaps in a `persistReducer` that saves under a different key (for example a per-user `keyPrefix`): the current state is written there, over what's stored (#1112)
 

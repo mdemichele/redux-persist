@@ -35,8 +35,8 @@ changes and restored into the store when your app starts.
 - **Drop-in.** Wrap your root reducer with `persistReducer` and call
   `persistStore`. Nothing else in your app changes, and Redux Toolkit needs no
   extra setup.
-- **Any storage.** localStorage and sessionStorage ship in the box;
-  AsyncStorage, IndexedDB, the filesystem and more plug in —
+- **Any storage.** localStorage, sessionStorage and IndexedDB ship in the
+  box; AsyncStorage, the filesystem and more plug in —
   [storage engines](docs/storage-engines.md).
 - **You choose what's saved.** Allow or block keys, nest persisted reducers
   for finer control, and transform state on the way in and out.

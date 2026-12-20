@@ -36,7 +36,7 @@ for (const file of readFileSync(join(root, 'scripts/check-package/v6-paths.txt')
   specs.add(`redux-persist/${file.replace(/\.js$/, '')}`)
   if (file.endsWith('/index.js')) specs.add(`redux-persist/${file.replace(/\/index\.js$/, '')}`)
 }
-for (const path of ['storage', 'storage/session', 'storage/createWebStorage', 'react', 'stateReconciler/autoMergeLevel1', 'stateReconciler/autoMergeLevel2', 'stateReconciler/hardSet', 'integration/getStoredStateMigrateV4'])
+for (const path of ['storage', 'storage/session', 'storage/indexeddb', 'storage/createWebStorage', 'react', 'stateReconciler/autoMergeLevel1', 'stateReconciler/autoMergeLevel2', 'stateReconciler/hardSet', 'integration/getStoredStateMigrateV4'])
   specs.add(`redux-persist/${path}`)
 const all = [...specs].sort()
 const typed = all

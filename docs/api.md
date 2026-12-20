@@ -7,6 +7,7 @@
 | `redux-persist` | `persistReducer`, `persistStore`, `persistCombineReducers`, `createMigrate`, `createTransform`, `getStoredState`, `purgeStoredState`, `createPersistoid`, action types and all types |
 | `redux-persist/storage` | localStorage storage engine (noop on the server) |
 | `redux-persist/storage/session` | sessionStorage storage engine |
+| `redux-persist/storage/indexeddb` | IndexedDB storage engine, and `createIndexedDBStorage({ dbName, storeName })` |
 | `redux-persist/storage/createWebStorage` | `createWebStorage('local' \| 'session')` |
 | `redux-persist/react` | `PersistGate`, `useRehydrated` |
 | `redux-persist/stateReconciler/hardSet`, `autoMergeLevel1`, `autoMergeLevel2` | state reconcilers |
@@ -118,7 +119,7 @@ AppState.addEventListener('change', (state) => {
 })
 ```
 
-With the built-in `localStorage` and `sessionStorage` engines, `flush()` writes synchronously. Async engines such as AsyncStorage start the write immediately.
+With the built-in `localStorage` and `sessionStorage` engines, `flush()` writes synchronously. Async engines such as IndexedDB and AsyncStorage start the write immediately.
 
 On React Native, timers may not run while the app is in the background, for example in a [Headless JS](https://reactnative.dev/docs/headless-js-android) task, so a write can wait until the app is in the foreground again. In background work, `await persistor.flush()` after dispatching to save right away.
 

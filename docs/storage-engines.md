@@ -3,8 +3,45 @@
 ## Built in
 - **localStorage** `import storage from 'redux-persist/storage'`
 - **sessionStorage** `import storageSession from 'redux-persist/storage/session'`
+- **IndexedDB** `import storageIndexedDB from 'redux-persist/storage/indexeddb'`, for state that is large or written often (see below)
 
-Both store nothing during server rendering (no `window`), and stored state is loaded in the browser. If the browser blocks storage (for example in some privacy modes), a warning is logged in development and state isn't persisted.
+All three store nothing during server rendering (no `window`), and stored state is loaded in the browser. If the browser blocks storage (for example in some privacy modes), a warning is logged in development and state isn't persisted.
+
+### IndexedDB
+localStorage is synchronous, so each write blocks the page while it runs, and browsers limit it to about 5 MB per site. IndexedDB writes in the background and can hold much more. Each item is stored as is in an object store, so what's stored is the same as with localStorage.
+
+```js
+import storage from 'redux-persist/storage/indexeddb'
+
+const persistConfig = { key: 'root', storage }
+```
+
+Items go in the `persist` object store of a database named `redux-persist`. To use another database or store, create the engine yourself:
+
+```js
+import { createIndexedDBStorage } from 'redux-persist/storage/indexeddb'
+
+const storage = createIndexedDBStorage({ dbName: 'my-app', storeName: 'redux' })
+```
+
+The database is opened on first use. It closes when another tab upgrades or deletes it, and opens again on the next read or write. A failed write, such as a full quota, rejects, so `writeFailHandler` gets the error.
+
+Switching an app from localStorage to IndexedDB would start users from empty state, since nothing is stored there yet. To carry their state over, read from localStorage when IndexedDB has nothing; the next write saves it to IndexedDB:
+
+```js
+import { getStoredState } from 'redux-persist'
+import localStorage from 'redux-persist/storage'
+import storage from 'redux-persist/storage/indexeddb'
+
+const persistConfig = {
+  key: 'root',
+  storage,
+  getStoredState: async (config) =>
+    (await getStoredState(config)) ?? getStoredState({ ...config, storage: localStorage }),
+}
+```
+
+### Custom
 - **custom** any conforming storage api implementing the following methods: `setItem` `getItem` `removeItem`. Each can return a promise or a plain value, so a synchronous storage engine works as is.
 
 ## Large state

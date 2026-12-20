@@ -37,6 +37,16 @@
         "default": "./lib/storage/session.js"
       }
     },
+    "./storage/indexeddb": {
+      "import": {
+        "types": "./es/storage/indexeddb.d.ts",
+        "default": "./es/storage/indexeddb.js"
+      },
+      "require": {
+        "types": "./lib/storage/indexeddb.d.ts",
+        "default": "./lib/storage/indexeddb.js"
+      }
+    },
     "./storage/createWebStorage": {
       "import": {
         "types": "./es/storage/createWebStorage.d.ts",
@@ -161,6 +171,9 @@
       "storage/session": [
         "lib/storage/session.d.ts"
       ],
+      "storage/indexeddb": [
+        "lib/storage/indexeddb.d.ts"
+      ],
       "storage/createWebStorage": [
         "lib/storage/createWebStorage.d.ts"
       ],
@@ -210,6 +223,7 @@
     "@types/redux-mock-store": "^1.5.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.15.0",
+    "fake-indexeddb": "^6.2.9",
     "prettier": "^3.10.1",
     "react": "^19.3.1",
     "react-16": "npm:react@16.8.0",
