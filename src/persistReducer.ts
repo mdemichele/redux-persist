@@ -46,6 +46,16 @@ interface PersistedStore {
   readFailed: boolean
   // the version it was persisted with, which a devtools replay keeps
   version: number
+  // development only: top-level keys that actions changed after PERSIST and
+  // before this store's REHYDRATE, to warn if REHYDRATE replaces them
+  earlyChanges?: Map<string, EarlyChange>
+}
+interface EarlyChange {
+  // the first action that changed the key
+  actionType: string
+  // the key's value before that action, and its value now
+  before: unknown
+  value: unknown
 }
 const stores = new WeakMap<object, PersistedStore>()
 const storeFor = (persist: unknown): PersistedStore | undefined =>
@@ -76,6 +86,45 @@ const appliedRehydrates = new WeakSet<object>()
 
 const isObject = (value: unknown): value is Record<string, any> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
+
+// redux-persist's own actions, which don't count as early changes
+const persistActions = new Set<unknown>([FLUSH, PAUSE, PERSIST, PURGE, REHYDRATE])
+
+// Records the top-level keys an action changed while the store waits for its
+// stored state. Other changes to a recorded key (a nested persistReducer's
+// REHYDRATE, for example) only update its value.
+function recordEarlyChanges(store: PersistedStore, action: any, before: any, after: any) {
+  if (!isObject(before) || !isObject(after)) return
+  const byUser =
+    typeof action.type === 'string' && !persistActions.has(action.type) && !action.type.startsWith('@@redux/')
+  const changes = store.earlyChanges || (store.earlyChanges = new Map())
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (key === '_persist' || before[key] === after[key]) continue
+    const change = changes.get(key)
+    if (change) change.value = after[key]
+    else if (byUser) changes.set(key, { actionType: action.type, before: before[key], value: after[key] })
+  }
+}
+
+// The recorded keys whose early changes the rehydrated state doesn't keep.
+// For an object the changed properties are compared, since a reconciler like
+// autoMergeLevel2 merges stored properties into it.
+function replacedEarlyChanges(changes: Map<string, EarlyChange>, rehydrated: any) {
+  const replaced: [string, EarlyChange][] = []
+  if (!isObject(rehydrated)) return replaced
+  for (const [key, change] of changes) {
+    const { before, value } = change
+    const now = rehydrated[key]
+    if (now === value) continue
+    const kept =
+      isObject(before) &&
+      isObject(value) &&
+      isObject(now) &&
+      Object.keys(value).every(k => value[k] === before[k] || now[k] === value[k])
+    if (!kept) replaced.push([key, change])
+  }
+  return replaced
+}
 
 const isFrozenObject = (value: unknown) => value !== null && typeof value === 'object' && Object.isFrozen(value)
 // Adds _persist to the state the reducer returned. Redux Toolkit (immer)
@@ -111,7 +160,6 @@ function keepNestedPersist(reconciled: any, current: any): any {
 /*
   @TODO add validation / handling for:
   - persisting a reducer which has nested _persist
-  - handling actions that fire before reydrate is called
 */
 // Blocks inference from the config, so the state type comes from the reducer
 // alone: a generic reconciler like `stateReconciler: hardSet` would otherwise
@@ -146,6 +194,7 @@ export default function persistReducer<S, A extends Action = UnknownAction, P = 
   // identifies this persistReducer instance (see adoptStore)
   const owner = {}
   let warnedNonObjectState = false
+  let warnedEarlyChanges = false
   // development warning for state that lost its _persist key (#659). It waits
   // a tick and is dropped if _persist comes back: a devtools recompute replays
   // the actions from before PERSIST, which have no _persist either.
@@ -422,6 +471,20 @@ export default function persistReducer<S, A extends Action = UnknownAction, P = 
           ? keepNestedPersist(stateReconciler(inboundState, state, reducedState, config), reducedState)
           : reducedState
 
+      // Changes that actions made while the stored state was loading, and
+      // that the stored state replaced, are lost without a sign. Warn once.
+      if (process.env.NODE_ENV !== 'production' && store.earlyChanges) {
+        const replaced = replacedEarlyChanges(store.earlyChanges, reconciledRest)
+        store.earlyChanges = undefined
+        if (replaced.length && !warnedEarlyChanges) {
+          warnedEarlyChanges = true
+          const changes = replaced.map(([key, { actionType }]) => `"${key}" (changed by ${actionType})`).join(', ')
+          console.error(
+            `redux-persist: actions dispatched before the stored state for "${config.key}" was loaded changed ${changes}, and the stored state replaced those changes. Dispatch them after rehydration (for example in persistStore's callback, or once PersistGate renders its children), or leave those keys out with denylist.`
+          )
+        }
+      }
+
       const newState = withPersist(
         reconciledRest,
         trackStore({ ..._persist, rehydrated: true }, store),
@@ -459,6 +522,8 @@ export default function persistReducer<S, A extends Action = UnknownAction, P = 
     // is state modified ? return original : return updated
     const newState = baseReducer(restState, action)
     if (newState === restState) return state
+    if (process.env.NODE_ENV !== 'production' && store && !_persist.rehydrated && !store.purged)
+      recordEarlyChanges(store, action, restState, newState)
     // A nested persistReducer's REHYDRATE passing through a purged store
     // doesn't save it, which would write back what was purged; the next real
     // change saves as usual.
