@@ -6,6 +6,7 @@ export { default as createTransform } from './createTransform.js'
 export { default as getStoredState } from './getStoredState.js'
 export { default as createPersistoid } from './createPersistoid.js'
 export { default as purgeStoredState } from './purgeStoredState.js'
+export { default as isQuotaExceededError } from './isQuotaExceededError.js'
 
 export * from './constants.js'
 export * from './types.js'

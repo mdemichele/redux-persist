@@ -164,9 +164,23 @@ export type PersistorAction =
   | RegisterAction
 ;
 
+export interface PersistorWriteError {
+  name: string;
+  message: string;
+  /**
+   * @desc true when the storage engine ran out of space (see `isQuotaExceededError`).
+   */
+  quotaExceeded: boolean;
+}
+
 export interface PersistorState {
   registry: Array<string>;
   bootstrapped: boolean;
+  /**
+   * @desc The error from the last write of each persist key whose last write failed.
+   * A key is removed when its next write succeeds.
+   */
+  writeErrors: { [key: string]: PersistorWriteError };
 }
 
 export type PersistorSubscribeCallback = () => any;

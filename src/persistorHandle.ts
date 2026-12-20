@@ -12,6 +12,8 @@ export interface PersistorHandle {
   register?: (key: string) => void
   rehydrate?: (key: string, payload: any, err?: any) => void
   result?: (result: Promise<any> | null | undefined) => void
+  // called after each write for a key: the error, or null when it succeeded
+  writeResult?: (key: string, err: any) => void
   // set when the dispatch that carried the handle returns (see persistReducer)
   dispatched?: boolean
 }

@@ -9,7 +9,9 @@ export default function createPersistoid(
   config: PersistConfig<any>,
   // A write still in flight from a writer this one replaces (replaceReducer).
   // This writer's writes wait for it, so the older write can't land last.
-  previousWrite?: Promise<any> | null
+  previousWrite?: Promise<any> | null,
+  // Called after each write: with the error when it failed, null when it succeeded.
+  onWriteResult?: ((err: any) => void) | null
 ): Persistoid {
   // defaults
   // _persist is always written, even when the allowlist doesn't list it
@@ -142,12 +144,29 @@ export default function createPersistoid(
     const write = () => new Promise<any>(resolve => resolve(storage.setItem(storageKey, serialized)))
     // only defer while the previous writer's write is pending, so writes stay
     // synchronous otherwise (flush() in beforeunload relies on that)
-    writePromise = (waitFor ? waitFor.then(write, write) : write()).catch(onWriteFail)
+    writePromise = (waitFor ? waitFor.then(write, write) : write()).then(onWriteSuccess, onWriteFail)
+  }
+
+  function onWriteSuccess(result: any) {
+    reportWriteResult(null)
+    return result
+  }
+
+  // A listener that throws must not turn a finished write into a failed one.
+  function reportWriteResult(err: any) {
+    if (!onWriteResult) return
+    try {
+      onWriteResult(err)
+    } catch (listenerError) {
+      if (process.env.NODE_ENV !== 'production')
+        console.error('redux-persist: error reporting a write result', listenerError)
+    }
   }
 
 
   function onWriteFail(err: any) {
-    // @TODO add fail handlers (typically storage full)
+    // a storage engine can reject without a reason; it still failed
+    reportWriteResult(err == null ? new Error(`redux-persist: writing "${config.key}" failed`) : err)
     if (writeFailHandler) writeFailHandler(err)
     if (err && process.env.NODE_ENV !== 'production') {
       console.error('Error storing data', err)

@@ -3,11 +3,13 @@ import type {
   Persistor,
   PersistorOptions,
   PersistorState,
+  PersistorWriteError,
 } from './types.js'
 
 import { AnyAction, createStore, Store } from 'redux'
 import { FLUSH, PAUSE, PERSIST, PURGE, REGISTER, REHYDRATE } from './constants.js'
 import { attachHandle } from './persistorHandle.js'
+import isQuotaExceededError from './isQuotaExceededError.js'
 import type { PersistorHandle } from './persistorHandle.js'
 
 type BoostrappedCb = () => any;
@@ -15,7 +17,11 @@ type BoostrappedCb = () => any;
 const initialState: PersistorState = {
   registry: [],
   bootstrapped: false,
+  writeErrors: {},
 }
+
+// internal: records a failed write for a key, or clears it (err: null)
+const WRITE_RESULT = 'persist/WRITE_RESULT'
 
 const persistorReducer = (state = initialState, action: AnyAction) => {
   const firstIndex = state.registry.indexOf(action.key)
@@ -27,6 +33,12 @@ const persistorReducer = (state = initialState, action: AnyAction) => {
       // a key can rehydrate again after a timeout; it's no longer registered then
       if (firstIndex !== -1) registry.splice(firstIndex, 1)
       return { ...state, registry, bootstrapped: registry.length === 0 }
+    case WRITE_RESULT: {
+      const writeErrors = { ...state.writeErrors }
+      if (action.err) writeErrors[action.key] = action.err
+      else delete writeErrors[action.key]
+      return { ...state, writeErrors }
+    }
     default:
       return state
   }
@@ -35,6 +47,12 @@ const persistorReducer = (state = initialState, action: AnyAction) => {
 // Error instances aren't serializable, so REHYDRATE carries a plain copy
 const serializeError = (err: any) =>
   err instanceof Error ? { name: err.name, message: err.message } : err
+
+const toWriteError = (err: any): PersistorWriteError => ({
+  name: (err && typeof err.name === 'string' && err.name) || 'Error',
+  message: String(err && err.message !== undefined ? err.message : err),
+  quotaExceeded: isQuotaExceededError(err),
+})
 
 interface OptionToTestObject {
   [key: string]: any;
@@ -99,6 +117,19 @@ export default function persistStore(
     }
   }
 
+  // Only a change is dispatched, so subscribers aren't called on every write.
+  // A write can finish inside a reducer (FLUSH), where subscribers couldn't
+  // read the store, so the result is recorded after that dispatch returns.
+  const writeResult = (key: string, err: any) => {
+    const writeError = err ? toWriteError(err) : null
+    Promise.resolve().then(() => {
+      const current = _pStore.getState().writeErrors[key]
+      if (!writeError ? !current : current && current.name === writeError.name && current.message === writeError.message)
+        return
+      _pStore.dispatch({ type: WRITE_RESULT, key, err: writeError })
+    })
+  }
+
   // Once the dispatch returns, the handle is marked: persistReducer treats a
   // later sighting as a devtools replay (#1387)
   const dispatchWithHandle = (action: { type: string }, handle: PersistorHandle) => {
@@ -125,7 +156,7 @@ export default function persistStore(
       dispatchWithHandle({ type: PAUSE }, {})
     },
     persist: () => {
-      dispatchWithHandle({ type: PERSIST }, { register, rehydrate })
+      dispatchWithHandle({ type: PERSIST }, { register, rehydrate, writeResult })
     },
   }
 

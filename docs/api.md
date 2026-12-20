@@ -4,7 +4,7 @@
 
 | Import | What |
 |---|---|
-| `redux-persist` | `persistReducer`, `persistStore`, `persistCombineReducers`, `createMigrate`, `createTransform`, `getStoredState`, `purgeStoredState`, `createPersistoid`, action types and all types |
+| `redux-persist` | `persistReducer`, `persistStore`, `persistCombineReducers`, `createMigrate`, `createTransform`, `getStoredState`, `purgeStoredState`, `createPersistoid`, `isQuotaExceededError`, action types and all types |
 | `redux-persist/storage` | localStorage storage engine (noop on the server) |
 | `redux-persist/storage/session` | sessionStorage storage engine |
 | `redux-persist/storage/createWebStorage` | `createWebStorage('local' \| 'session')` |
@@ -44,7 +44,7 @@ The v6 paths (`redux-persist/lib/...`, `redux-persist/es/...`,
     - `.persist()`
       - resumes persistence
     - `.getState()`
-      - `{ registry, bootstrapped }`; `bootstrapped` is true once stored state has loaded
+      - `{ registry, bootstrapped, writeErrors }`; `bootstrapped` is true once stored state has loaded; `writeErrors` holds the last write error of each key whose last write failed (see [When state can't be saved](#when-state-cant-be-saved))
     - `.subscribe(listener)`
       - calls `listener` when the persistor's state changes; returns an unsubscribe function
 
@@ -90,7 +90,11 @@ createMigrate(
   flush: () => Promise<void>,
   pause: () => void,
   persist: () => void,
-  getState: () => { registry: Array<string>, bootstrapped: boolean },
+  getState: () => {
+    registry: Array<string>,
+    bootstrapped: boolean,
+    writeErrors: { [key: string]: { name: string, message: string, quotaExceeded: boolean } },
+  },
   subscribe: (listener: () => void) => () => void,
 }
 ```
@@ -145,8 +149,19 @@ On React Native, timers may not run while the app is in the background, for exam
 }
 ```
 
-Persisting state involves calling setItem() on the storage engine. By default, this will fail silently if the storage/quota is exhausted.  
-Provide a writeFailHandler(error) function to be notified if this occurs.
+#### When state can't be saved
+Persisting state involves calling setItem() on the storage engine, which can fail, most often because storage is full (localStorage allows about 5 MB per origin). Failed writes are logged in development, and the app keeps running; the next write tries again with the whole state.
+
+To tell the user, or to make room, either:
+- Provide a `writeFailHandler(error)` function in the config. `isQuotaExceededError(error)` tells you whether storage was full: it recognizes browsers' `QuotaExceededError`, SQLite's "database or disk is full" (React Native AsyncStorage) and `ENOSPC`.
+- Read `persistor.getState().writeErrors`, which works with nested persistReducers and from a component via `persistor.subscribe`. It has an entry `{ name, message, quotaExceeded }` for each key whose last write failed, and the entry is removed when that key's next write succeeds. Subscribers are called when a key starts or stops failing, not on every write.
+
+```js
+persistor.subscribe(() => {
+  const { root } = persistor.getState().writeErrors
+  if (root && root.quotaExceeded) showStorageFullBanner()
+})
+```
 
 #### When stored state can't be read
 If reading stored state fails (a storage error, data that can't be parsed, or a migration that throws), the app still starts: `REHYDRATE` is dispatched with `err` set and no payload. Writes for that key then stay off for the rest of the session, so the stored data isn't replaced with initial state. Call `persistor.purge()` to discard the unreadable data and resume writing, for example after inspecting `err` in a `REHYDRATE` handler.

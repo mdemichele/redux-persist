@@ -44,6 +44,8 @@ interface PersistedStore {
   // stored data with initial state (#809), so writes stay off until the
   // stored state is read or purged.
   readFailed: boolean
+  // reports each write's result to the persistor (set by PERSIST)
+  writeResult?: (key: string, err: any) => void
   // the version it was persisted with, which a devtools replay keeps
   version: number
 }
@@ -170,6 +172,10 @@ export default function persistReducer<S, A extends Action = UnknownAction, P = 
       store.persistoid.update(state)
     return state
   }
+  // Looked up on each write, so a later PERSIST (from another persistor) is used.
+  const reportWritesFor = (store: PersistedStore) => (err: any) => {
+    if (store.writeResult) store.writeResult(config.key, err)
+  }
   // A store this instance hasn't seen (after replaceReducer with a new
   // persistReducer, e.g. hot reloading) keeps its state but gets a persistoid
   // built from this instance's config.
@@ -187,7 +193,7 @@ export default function persistReducer<S, A extends Action = UnknownAction, P = 
         // write what the previous writer had pending now, and cancel its
         // timer, so it can't overwrite newer state later
         const pending = store.persistoid.flush()
-        store.persistoid = createPersistoid(config, pending)
+        store.persistoid = createPersistoid(config, pending, reportWritesFor(store))
       }
     }
     return store
@@ -330,7 +336,8 @@ export default function persistReducer<S, A extends Action = UnknownAction, P = 
       persisted.paused = false
 
       // @NOTE only ever create persistoid once per store
-      if (!persisted.persistoid) persisted.persistoid = createPersistoid(config)
+      persisted.writeResult = handle.writeResult
+      if (!persisted.persistoid) persisted.persistoid = createPersistoid(config, null, reportWritesFor(persisted))
 
       // @NOTE PERSIST can be called multiple times, noop after the first
       if (store) {

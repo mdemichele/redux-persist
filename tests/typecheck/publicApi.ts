@@ -7,6 +7,7 @@ import { combineReducers, legacy_createStore as createStore } from 'redux'
 import {
   createMigrate,
   createTransform,
+  isQuotaExceededError,
   persistCombineReducers,
   persistReducer,
   persistStore,
@@ -130,3 +131,10 @@ const combinedStore = configureStore({
 const count: number = combinedStore.getState().counter
 
 export { name, badKey, persistor, theme, badCombinedKey, config, transform, rehydrate, rtkName, rtkBadKey, count, hardSetName, level1Name, level2Name, reconcilerBadKey }
+
+// write errors are typed on the persistor's state
+declare const writeErrorPersistor: Persistor
+const writeError = writeErrorPersistor.getState().writeErrors['root']
+const quotaExceeded: boolean = writeError.quotaExceeded
+const isFull: boolean = isQuotaExceededError(new Error('x'))
+void [quotaExceeded, isFull]
