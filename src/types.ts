@@ -75,6 +75,12 @@ export interface PersistConfig<S, RS = any, HSS = any, ESS = any> {
   deserialize?: boolean | ((x: any) => any);
   timeout?: number;
   writeFailHandler?: (err: Error) => void;
+  /**
+   * Load what other browser tabs save to this key, so every tab of the app
+   * keeps the same state. Uses the `storage` event, so it needs a
+   * `localStorage` engine. Off by default.
+   */
+  syncTabs?: boolean;
 }
 
 export interface PersistorOptions {
@@ -150,7 +156,11 @@ export interface RehydrateAction {
 }
 
 export interface Persistoid {
-  update(state: object): void;
+  /**
+   * Saves `state`. With `alreadyStored`, records it as what's already stored
+   * (just loaded from storage) without writing it.
+   */
+  update(state: object, alreadyStored?: boolean): void;
   flush(): Promise<any>;
 }
 

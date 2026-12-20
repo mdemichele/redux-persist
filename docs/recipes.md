@@ -75,36 +75,28 @@ changes.
 
 ## Syncing tabs
 Every tab has its own store, and they all save to the same `localStorage`
-key, so whichever tab saves last wins. To keep tabs in step, only let the
-visible tab save, and have a tab load what's stored when it becomes visible:
+key, so without syncing, whichever tab saves last wins. Set `syncTabs` to have
+each tab load what the others save:
 
 ```js
-import { getStoredState, REHYDRATE } from 'redux-persist'
-
-document.addEventListener('visibilitychange', async () => {
-  if (document.visibilityState === 'hidden') {
-    persistor.pause()
-    persistor.flush()
-  } else {
-    try {
-      const payload = await getStoredState(persistConfig)
-      store.dispatch({ type: REHYDRATE, key: persistConfig.key, payload })
-    } finally {
-      persistor.persist()
-    }
-  }
-})
+const persistConfig = { key: 'root', storage, syncTabs: true }
 ```
 
-`REHYDRATE` merges the stored state in with your
-[state reconciler](state-reconciler.md), just like at startup. With
-[nested persists](nested-persists.md), load and dispatch each config's state
-the same way. If your config has `migrate`, run the stored state through it
-before dispatching it: `await persistConfig.migrate(payload, persistConfig.version)`.
+When another tab saves, this tab reads the stored state, runs it through
+`migrate`, and dispatches `REHYDRATE`, which merges it in with your
+[state reconciler](state-reconciler.md) just like at startup. The tab doesn't
+save it back. With [nested persists](nested-persists.md), set `syncTabs` on
+each config that should sync.
 
-Changes a tab makes while hidden aren't saved, and they're replaced by the
-stored state when it becomes visible again. Two windows side by side are both
-visible, so each keeps saving its own changes until one of them is hidden.
+It uses the browser's `storage` event, so it works with the `localStorage`
+engine (`redux-persist/storage`), not with `sessionStorage` (which every tab
+has its own copy of) or other engines. A tab starts listening once it has
+loaded its stored state and stops when it's purged. When another tab purges
+or clears storage, this tab keeps its state, and saves it again on its next
+change.
+
+Two tabs changing the same keys at the same moment still race: each applies
+the other's save, and the last one saved wins.
 
 ## Knowing when state was saved
 `persistor.flush()` writes pending changes right away and resolves once

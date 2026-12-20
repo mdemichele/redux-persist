@@ -46,6 +46,12 @@ interface PersistedStore {
   readFailed: boolean
   // the version it was persisted with, which a devtools replay keeps
   version: number
+  // syncTabs: dispatches REHYDRATE, set once the stored state was first loaded
+  rehydrate?: (key: string, payload: any, err?: any) => void
+  // syncTabs: removes the storage event listener
+  stopSync?: () => void
+  // syncTabs: a REHYDRATE with what another tab saved is being applied
+  syncing?: boolean
 }
 const stores = new WeakMap<object, PersistedStore>()
 const storeFor = (persist: unknown): PersistedStore | undefined =>
@@ -167,8 +173,62 @@ export default function persistReducer<S, A extends Action = UnknownAction, P = 
       store.persistoid &&
       !store.paused &&
       !store.readFailed &&
-      store.persistoid.update(state)
+      store.persistoid.update(state, !!store.syncing)
     return state
+  }
+  // syncTabs: when another tab saves this key, load it and apply it like the
+  // stored state at startup. Starts once the store has loaded its stored state.
+  const startSync = (persisted: PersistedStore) => {
+    const win: any = typeof window !== 'undefined' ? window : undefined
+    const rehydrate = persisted.rehydrate
+    if (!config.syncTabs || persisted.stopSync || !rehydrate || !win || typeof win.addEventListener !== 'function')
+      return
+    let latestRead = 0
+    const apply = (payload: any) => {
+      // the store was purged, or another persistReducer took it over
+      if (persisted.stopSync !== stop || persisted.purged || !payload) return
+      // what's stored is being applied, so writing is safe again
+      persisted.readFailed = false
+      persisted.syncing = true
+      try {
+        rehydrate(config.key, payload)
+      } catch (reducerError) {
+        persisted.readFailed = true
+        if (process.env.NODE_ENV !== 'production')
+          console.error(
+            `redux-persist: a reducer threw while handling REHYDRATE for "${config.key}" with state saved in another tab. Writes are paused so the stored data isn't overwritten.`,
+            reducerError
+          )
+      } finally {
+        persisted.syncing = false
+      }
+    }
+    const onStorage = (event: any) => {
+      // another tab removed it (purge, localStorage.clear()): keep this tab's state
+      if (!event || event.key !== storageKey || event.newValue == null) return
+      // only the newest read is applied, in case they finish out of order
+      const read = ++latestRead
+      getStoredState(config)
+        .then(restored => (restored && config.migrate ? config.migrate(restored as any, version) : restored))
+        .then(
+          payload => {
+            if (read === latestRead) apply(payload)
+          },
+          err => {
+            if (process.env.NODE_ENV !== 'production')
+              console.error(
+                `redux-persist: could not load the state another tab saved for "${config.key}"; keeping this tab's state.`,
+                err
+              )
+          }
+        )
+    }
+    const stop = () => {
+      win.removeEventListener('storage', onStorage)
+      if (persisted.stopSync === stop) persisted.stopSync = undefined
+    }
+    persisted.stopSync = stop
+    win.addEventListener('storage', onStorage)
   }
   // A store this instance hasn't seen (after replaceReducer with a new
   // persistReducer, e.g. hot reloading) keeps its state but gets a persistoid
@@ -183,6 +243,9 @@ export default function persistReducer<S, A extends Action = UnknownAction, P = 
         )
       store.owner = owner
       store.storageKey = storageKey
+      // listen with this instance's config, or stop if it doesn't sync
+      if (store.stopSync) store.stopSync()
+      startSync(store)
       if (store.persistoid) {
         // write what the previous writer had pending now, and cancel its
         // timer, so it can't overwrite newer state later
@@ -275,6 +338,10 @@ export default function persistReducer<S, A extends Action = UnknownAction, P = 
         try {
           // a read that finishes after the store was purged brings nothing back
           rehydrate(config.key, persisted.purged ? undefined : payload, err)
+          if (!persisted.purged && !persisted.rehydrate) {
+            persisted.rehydrate = rehydrate
+            startSync(persisted)
+          }
         } catch (reducerError) {
           persisted.readFailed = true
           if (process.env.NODE_ENV !== 'production')
@@ -384,6 +451,7 @@ export default function persistReducer<S, A extends Action = UnknownAction, P = 
         usesOf(handle).set(config.key, store)
         if (store) {
           store.purged = true
+          if (store.stopSync) store.stopSync()
           // stored data is gone, so there is nothing left to protect
           store.readFailed = false
         }

@@ -142,6 +142,7 @@ On React Native, timers may not run while the app is in the background, for exam
   deserialize?: boolean | Function, // false -> read values as is; or a custom deserializer (defaults to JSON.parse)
   writeFailHandler?: Function, // will be called if the storage engine fails during setItem()
   timeout?: number, // ms to wait for stored state before starting without it, and for a replaced reducer's in-flight write before writing over it (defaults to 5000, 0 to wait forever)
+  syncTabs?: boolean, // load what other browser tabs save to this key (localStorage only, defaults to false). See [Syncing tabs](recipes.md#syncing-tabs)
 }
 ```
 

@@ -60,7 +60,9 @@ export default function createPersistoid(
   let writeTimeout: any = null
   let writePromise: Promise<any> | null = null
 
-  const update = (state: KeyAccessState) => {
+  // `alreadyStored`: state was just loaded from storage (another tab saved it),
+  // so stage it as what's stored without writing it back
+  const update = (state: KeyAccessState, alreadyStored = false) => {
     // add any changed keys to the queue
     Object.keys(state).forEach(key => {
       if (!passesKeyFilter(key)) return // is keyspace ignored? noop
@@ -82,12 +84,24 @@ export default function createPersistoid(
       }
     })
 
+    lastState = state
+
+    if (alreadyStored) {
+      // Later writes start from what's stored, not from this tab's older copy
+      // of the keys it didn't change. Writing it back would be wasted, and
+      // another tab writing it back in turn would never end.
+      while (keysToProcess.length !== 0) stageKey(keysToProcess.shift() as string)
+      if (writeTimeout) {
+        clearTimeout(writeTimeout)
+        writeTimeout = null
+      }
+      return
+    }
+
     // start the time iterator if not running (read: throttle)
     if (writeTimeout === null) {
       writeTimeout = setTimeout(flush, throttle)
     }
-
-    lastState = state
   }
 
   function processNextKey() {
@@ -99,6 +113,14 @@ export default function createPersistoid(
     if (key === undefined) {
       return
     }
+    stageKey(key)
+
+    if (keysToProcess.length === 0) {
+      writeStagedState()
+    }
+  }
+
+  function stageKey(key: string) {
     const endState = transforms.reduce((subState, transformer) => {
       return transformer.in(subState, key, lastState)
     }, lastState[key])
@@ -115,10 +137,6 @@ export default function createPersistoid(
     } else {
       //if the endState is undefined, no need to persist the existing serialized content
       delete stagedState[key]
-    }
-
-    if (keysToProcess.length === 0) {
-      writeStagedState()
     }
   }
 
