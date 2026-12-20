@@ -59,6 +59,10 @@ export default function createPersistoid(
   const keysToProcess: string[] = []
   let writeTimeout: any = null
   let writePromise: Promise<any> | null = null
+  // The last string this persistoid handed to storage.setItem, so a write of
+  // the same string can be skipped. Cleared when that write fails or the
+  // stored state is purged, so the next write goes through.
+  let lastWritten: string | null = null
 
   const update = (state: KeyAccessState) => {
     // add any changed keys to the queue
@@ -138,11 +142,23 @@ export default function createPersistoid(
       return
     }
 
+    // Nothing to write if storage already holds this exact string from us.
+    // Only strings are compared: with `serialize: false` the staged object is
+    // reused, so comparing it would skip every later write.
+    if (typeof serialized === 'string') {
+      if (serialized === lastWritten) return
+      lastWritten = serialized
+    }
+
     // a storage engine may return a value instead of a promise, or throw
     const write = () => new Promise<any>(resolve => resolve(storage.setItem(storageKey, serialized)))
     // only defer while the previous writer's write is pending, so writes stay
     // synchronous otherwise (flush() in beforeunload relies on that)
-    writePromise = (waitFor ? waitFor.then(write, write) : write()).catch(onWriteFail)
+    writePromise = (waitFor ? waitFor.then(write, write) : write()).catch(err => {
+      // storage may not hold this string, so don't skip writing it again
+      if (lastWritten === serialized) lastWritten = null
+      onWriteFail(err)
+    })
   }
 
 
@@ -171,10 +187,17 @@ export default function createPersistoid(
     return writePromise || waitFor || Promise.resolve()
   }
 
+  // Stored state was removed (persistor.purge()), so the next write must not
+  // be skipped as unchanged.
+  function purged() {
+    lastWritten = null
+  }
+
   // return `persistoid`
   return {
     update,
     flush,
+    purged,
   }
 }
 

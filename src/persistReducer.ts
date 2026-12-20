@@ -386,6 +386,8 @@ export default function persistReducer<S, A extends Action = UnknownAction, P = 
           store.purged = true
           // stored data is gone, so there is nothing left to protect
           store.readFailed = false
+          // the next write must not be skipped as unchanged
+          if (store.persistoid && store.persistoid.purged) store.persistoid.purged()
         }
         // purge storage even if this store hasn't started persisting yet
         handle.result(purgeStoredState(config))

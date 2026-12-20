@@ -152,6 +152,9 @@ export interface RehydrateAction {
 export interface Persistoid {
   update(state: object): void;
   flush(): Promise<any>;
+  // Called when the stored state is purged, so the next write isn't skipped
+  // as unchanged.
+  purged?(): void;
 }
 
 export interface RegisterAction {
